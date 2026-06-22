@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, viewport-fit=cover">
+    <title>Spots Quizzer - Fixed Cropping & History</title>
+    <!-- Google Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-474027748"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-474027748');
+    </script>
+    <!-- PDF.js and JSZip -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        /* ===== CSS Variables ===== */
+        :root {
+            --primary-color: #3498db;
+            --primary-hover: #2980b9;
+            --secondary-color: #e74c3c;
+            --secondary-hover: #c0392b;
+            --accent-color: #2ecc71;
+            --accent-hover: #27ae60;
+            --text-color: #2c3e50;
+            --light-text: #ecf0f1;
+            --card-bg: rgba(255, 255, 255, 0.9);
+            --footer-bg: rgba(255, 255, 255, 0.95);
+            --shadow: 0 6px 12px rgba(0, 0, 0, 0.1);
+            --border-radius: 12px;
+            --transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+        .dark-mode {
+            --primary-color: #3498db;
+            --primary-hover: #2980b9;
+            --secondary-color: #e74c3c;
+            --secondary-hover: #c0392b;
+            --accent-color: #2ecc71;
+            --accent-hover: #27ae60;
+            --text-color: #ecf0f1;
+            --light-text: #bdc3c7;
+            --card-bg: rgba(30, 39, 46, 0.9);
+            --footer-bg: rgba(23, 32, 42, 0.95);
+            --shadow: 0 6px 12px rgba(0, 0, 0, 0.3);
+        }
+        * { box-sizing: border-box; touch-action: manipulation; }
+
+        .bg-layer {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-size: contain; background-position: center; background-repeat: no-repeat;
+            background-color: #0a0a1a;
+            background-image: url('https://i.ibb.co/bM0V8R90/adfee5f9-63bf-4f8e-8e16-a563125a50be.png');
+            filter: brightness(1) blur(0); z-index: -2; transition: filter 0.5s ease;
+        }
+        body::before {
+            content: ''; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.3); z-index: -1; pointer-events: none; transition: opacity 0.3s;
+        }
+
+        body {
+            display: flex; flex-direction: column; align-items: center;
+            font-family: 'Segoe UI', 'Roboto', sans-serif; margin: 0; padding: 15px;
+            color: var(--text-color); position: relative; min-height: 100vh;
+            transition: var(--transition); overflow-x: hidden;
+        }
+
+        .app-ui { width: 100%; display: flex; flex-direction: column; align-items: center; transition: opacity 0.3s ease; }
+        body.hide-ui .app-ui { opacity: 0; pointer-events: none; visibility: hidden; }
+        body.hide-ui .bg-toggle-btn { visibility: visible; opacity: 1; pointer-events: auto; }
+
+        .dark-mode-toggle {
+            position: fixed; top: 15px; left: 15px; background: var(--card-bg);
+            border: none; border-radius: 50%; width: 40px; height: 40px;
+            display: flex; align-items: center; justify-content: center; cursor: pointer;
+            box-shadow: var(--shadow); transition: var(--transition); font-size: 1.2em; z-index: 1000;
+        }
+        .dark-mode-toggle:hover { transform: scale(1.1); }
+
+        .bg-toggle-btn {
+            position: fixed; top: 65px; left: 15px; background-color: var(--primary-color);
+            color: white; border: none; border-radius: 30px; padding: 8px 16px; font-size: 0.85rem;
+            font-weight: bold; cursor: pointer; z-index: 1000; box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            transition: all 0.2s ease; display: flex; align-items: center; gap: 6px; white-space: nowrap;
+        }
+        .bg-toggle-btn:hover { background-color: var(--primary-hover); transform: scale(1.02); }
+
+        /* ---------- Drag & drop overlay ---------- */
+        .drop-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(52, 152, 219, 0.85); display: none; align-items: center; justify-content: center;
+            z-index: 10000; color: white; font-size: 2.5rem; font-weight: bold;
+            pointer-events: none; backdrop-filter: blur(8px);
+        }
+        .drop-overlay.active { display: flex; }
+
+        h1 { margin: 15px 0; font-size: clamp(1.6em, 5vw, 2.4em); font-weight: 600; color: var(--primary-color); text-shadow: 1px 1px 3px rgba(0,0,0,0.2); background-color: var(--card-bg); padding: 15px 25px; border-radius: var(--border-radius); text-align: center; box-shadow: var(--shadow); letter-spacing: 0.5px; width: 100%; max-width: 800px; }
+        .quiz-container { width: 100%; max-width: 800px; display: flex; flex-direction: column; align-items: center; background-color: var(--card-bg); padding: 20px; border-radius: var(--border-radius); box-shadow: var(--shadow); transition: var(--transition); position: relative; }
+        .file-input-container { margin: 15px 0; text-align: center; width: 100%; }
+        .file-input-label { display: inline-block; padding: 12px 24px; background-color: var(--primary-color); color: white; border-radius: var(--border-radius); cursor: pointer; transition: var(--transition); box-shadow: var(--shadow); font-weight: 500; font-size: 1.1em; width: 100%; max-width: 300px; }
+        .file-input-label:hover { background-color: var(--primary-hover); transform: translateY(-3px); }
+        #file-input { display: none; }
+        .progress-container { width: 100%; display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 10px; }
+        .progress-indicator { font-weight: 600; font-size: 1em; color: var(--text-color); white-space: nowrap; }
+        .progress-bar { flex-grow: 1; height: 8px; background: #ecf0f1; border-radius: 4px; overflow: hidden; }
+        .dark-mode .progress-bar { background: rgba(255,255,255,0.1); }
+        .progress-fill { height: 100%; background: var(--accent-color); border-radius: 4px; transition: width 0.5s ease; }
+        .image-viewer { display: flex; width: 100%; gap: 20px; position: relative; flex-wrap: wrap; }
+        .image-container { flex: 1 1 100%; height: 300px; display: flex; justify-content: center; align-items: center; overflow: hidden; border: 2px solid rgba(0,0,0,0.1); margin: 15px 0; background-color: var(--card-bg); position: relative; border-radius: var(--border-radius); box-shadow: var(--shadow); transition: background-color 0.3s ease; }
+        .dark-mode .image-container { border-color: rgba(255,255,255,0.15); }
+        .image-container img { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease; pointer-events: none; }
+        .image-container img:hover { transform: scale(1.02); }
+
+        /* Playback overlay – bottom‑left corner, stacked vertically, compact */
+        .playback-overlay {
+            position: absolute; bottom: 10px; left: 10px;
+            display: flex; flex-direction: column; gap: 5px; z-index: 10;
+        }
+        .playback-overlay .button {
+            padding: 6px 12px; font-size: 0.8rem; min-width: unset; white-space: nowrap;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2); border-radius: 8px; font-weight: 500;
+            display: flex; align-items: center; justify-content: center; gap: 4px; transition: var(--transition);
+        }
+        .playback-overlay .button:hover { transform: translateY(-2px); }
+
+        .revise-btn { position: absolute; right: 0; top: 0; background-color: var(--primary-color); color: white; border: none; padding: 8px 15px; border-radius: var(--border-radius); cursor: pointer; font-weight: 500; box-shadow: var(--shadow); transition: var(--transition); display: none; z-index: 5; }
+        /* Preview button (restored) */
+        .preview-btn {
+            position: absolute; right: 0; top: 45px;
+            background-color: var(--accent-color); color: white; border: none;
+            padding: 8px 15px; border-radius: var(--border-radius); cursor: pointer;
+            font-weight: 500; box-shadow: var(--shadow); transition: var(--transition);
+            display: none; z-index: 5;
+        }
+        .preview-btn:hover { background-color: var(--accent-hover); }
+        .revise-panel {
+            position: absolute; right: 0; top: 40px; width: 320px;
+            background-color: var(--card-bg); border-radius: var(--border-radius); padding: 15px;
+            box-shadow: var(--shadow); display: none; max-height: 350px; overflow-y: auto; z-index: 10;
+        }
+        .revise-panel h3 { margin-top: 0; }
+        .revise-grid { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        .revise-grid img {
+            width: 80px; height: 80px; object-fit: cover; border-radius: 6px;
+            border: 2px solid transparent; cursor: pointer; transition: 0.2s;
+        }
+        .revise-grid img:hover { border-color: var(--primary-color); transform: scale(1.05); }
+        .controls { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; margin: 15px 0; width: 100%; }
+        .button { padding: 10px 20px; margin: 5px; font-size: 0.95em; font-weight: 500; cursor: pointer; border: none; border-radius: var(--border-radius); background-color: var(--primary-color); color: white; transition: var(--transition); min-width: 120px; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1 1 auto; }
+        .button:hover { background-color: var(--primary-hover); transform: translateY(-3px); }
+        .button.secondary { background-color: var(--secondary-color); }
+        .action-buttons { display: flex; gap: 10px; margin: 15px 0; justify-content: center; flex-wrap: wrap; width: 100%; }
+        .action-button { color: white; border: none; padding: 10px 18px; border-radius: var(--border-radius); cursor: pointer; font-size: 0.95em; font-weight: 500; transition: var(--transition); display: flex; align-items: center; gap: 8px; box-shadow: var(--shadow); flex: 1 1 auto; background-color: var(--primary-color); }
+        .action-button.reset { background-color: var(--secondary-color); }
+        .action-button.add { background-color: var(--accent-color); }
+        .action-button.extract { background-color: #9b59b6; }
+        .action-button.extract:hover { background-color: #8e44ad; }
+        .action-button.history { background-color: #f39c12; }
+        .action-button.history:hover { background-color: #e67e22; }
+        /* Quiz answer buttons inside the action row */
+        .quiz-answer-buttons { display: none; gap: 10px; justify-content: center; flex-wrap: wrap; width: 100%; }
+        .quiz-answer-buttons .button { flex: 1 1 auto; }
+        .timer-container { display: flex; align-items: center; gap: 10px; margin: 15px 0; background-color: var(--card-bg); padding: 12px 15px; border-radius: var(--border-radius); box-shadow: var(--shadow); flex-wrap: wrap; justify-content: center; width: 100%; }
+        .timer { font-weight: 600; font-size: 1.1em; color: var(--text-color); min-width: 100px; text-align: center; }
+        .timer.warning { color: var(--secondary-color); animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        select, .dropdown { padding: 10px 15px; font-size: 1em; border-radius: var(--border-radius); border: 1px solid rgba(0,0,0,0.1); background-color: var(--card-bg); color: var(--text-color); box-shadow: var(--shadow); cursor: pointer; width: 100%; max-width: 200px; }
+        .custom-timer { display: none; align-items: center; gap: 5px; }
+        .custom-timer input { width: 70px; padding: 8px; font-size: 1em; border-radius: var(--border-radius); border: 1px solid rgba(0,0,0,0.1); background-color: var(--card-bg); color: var(--text-color); }
+        .answer-box { margin: 15px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; width: 100%; }
+        .result-symbol { font-size: 1.8em; font-weight: bold; margin: 0 5px; }
+        .correct { color: var(--accent-color); }
+        .incorrect { color: var(--secondary-color); }
+        .results { margin-top: 20px; font-size: 1.2em; font-weight: 600; background-color: var(--card-bg); padding: 15px; border-radius: var(--border-radius); text-align: center; width: 100%; box-shadow: var(--shadow); display: none; }
+        .footer { margin-top: 30px; font-size: 0.9em; text-align: center; background-color: var(--footer-bg); padding: 20px; border-radius: var(--border-radius); width: 100%; max-width: 800px; box-shadow: var(--shadow); position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        .creator-note { font-style: italic; margin-bottom: 0; }
+        .social-links { display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; margin: 5px 0; }
+        .social-links a { color: var(--primary-color); text-decoration: none; font-size: 1.2rem; display: inline-flex; align-items: center; gap: 6px; background: rgba(52,152,219,0.1); padding: 6px 12px; border-radius: 30px; transition: 0.2s; }
+        .social-links a:hover { background: var(--primary-color); color: white; transform: translateY(-2px); }
+        .follow-text { font-weight: 500; margin: 5px 0; }
+        .for-you-btn { background: none; border: none; color: var(--primary-color); cursor: pointer; font-size: 1em; display: inline-flex; align-items: center; gap: 5px; margin: 5px; }
+        .visitor-counter { position: absolute; top: 15px; right: 15px; background-color: var(--card-bg); padding: 8px 12px; border-radius: var(--border-radius); font-size: 0.85em; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; gap: 3px; }
+        .online-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background-color: var(--accent-color); margin-right: 5px; animation: pulse 1.5s infinite; }
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); z-index: 1000; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
+        .modal-content { background-color: var(--card-bg); padding: 25px; border-radius: var(--border-radius); max-width: 700px; width: 90%; max-height: 85vh; overflow-y: auto; box-shadow: 0 10px 25px rgba(0,0,0,0.2); position: relative; }
+        .close-modal { position: absolute; top: 10px; right: 15px; font-size: 1.8em; cursor: pointer; }
+        .arabic-text { direction: rtl; font-family: 'Arial Arabic', 'Traditional Arabic', sans-serif; font-size: 1.2em; line-height: 1.8; margin: 15px 0; }
+        .extraction-grid { display: flex; flex-wrap: wrap; gap: 15px; justify-content: center; max-height: 50vh; overflow-y: auto; margin: 20px 0; padding: 10px; border: 1px solid #ccc; border-radius: var(--border-radius); }
+        .extract-card { text-align: center; width: 140px; cursor: pointer; border: 2px solid transparent; border-radius: 8px; padding: 5px; transition: 0.2s; position: relative; }
+        .extract-card.selected { border-color: var(--accent-color); background: rgba(46, 204, 113, 0.2); }
+        .extract-card img { width: 120px; height: 120px; object-fit: cover; border-radius: 6px; }
+        .extract-card span { display: block; font-size: 0.8em; margin-top: 5px; }
+        .crop-btn { position: absolute; bottom: 30px; right: 5px; background: var(--primary-color); color: white; border: none; border-radius: 20px; padding: 2px 8px; font-size: 0.7rem; cursor: pointer; opacity: 0.8; z-index: 2; }
+        .crop-btn:hover { opacity: 1; }
+        .history-list { max-height: 300px; overflow-y: auto; margin: 15px 0; }
+        .history-item { display: flex; align-items: center; gap: 12px; padding: 8px; border-bottom: 1px solid #ddd; cursor: pointer; user-select: none; }
+        .history-item:hover { background: rgba(52,152,219,0.1); }
+        .history-item input { margin-right: 10px; cursor: pointer; transform: scale(1.2); pointer-events: auto; }
+        .history-item .history-info { flex: 1; pointer-events: none; }
+        .progress-modal { text-align: center; padding: 20px; }
+        .progress-bar-extract { width: 100%; height: 20px; background-color: #ddd; border-radius: 10px; overflow: hidden; margin: 15px 0; }
+        .progress-fill-extract { height: 100%; width: 0%; background-color: #e74c3c; transition: width 0.3s; }
+        .loading-dots::after { content: '...'; animation: dots 1.5s steps(4, end) infinite; display: inline-block; width: 0; overflow: hidden; vertical-align: bottom; }
+        @keyframes dots { 0% { width: 0; } 20% { width: 0.5em; } 40% { width: 1em; } 60% { width: 1.5em; } 80%,100% { width: 0; } }
+        .select-all-container { margin-bottom: 15px; display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
+        .choice-buttons { display: flex; gap: 15px; justify-content: center; margin-top: 20px; }
+
+        .crop-container { position: relative; display: inline-block; line-height: 0; margin: 10px auto; overflow: hidden; border: 2px solid var(--primary-color); }
+        .crop-canvas { display: block; max-width: 100%; cursor: crosshair; }
+        .crop-rect { position: absolute; border: 2px solid white; background: rgba(0,0,0,0.3); box-shadow: 0 0 0 9999px rgba(0,0,0,0.5); cursor: move; }
+        .crop-rect .resize-handle { position: absolute; width: 14px; height: 14px; background: white; border: 2px solid #333; border-radius: 2px; z-index: 10; }
+
+        /* ---------- Preview grid (permanent, toggled) ---------- */
+        .all-images-grid {
+            display: none;                /* hidden by default, toggled via JS */
+            flex-wrap: wrap; gap: 12px; justify-content: center;
+            margin-top: 15px; max-height: 300px; overflow-y: auto;
+            padding: 5px; background: var(--card-bg); border-radius: var(--border-radius);
+            box-shadow: var(--shadow); position: relative;
+        }
+        .all-images-grid img {
+            width: 80px; height: 80px; object-fit: cover; border-radius: 8px;
+            border: 3px solid transparent; cursor: pointer; transition: 0.2s;
+        }
+        .all-images-grid img:hover { border-color: var(--primary-color); transform: scale(1.08); }
+        .all-images-grid .correct-thumb {
+            border-color: var(--accent-color) !important; box-shadow: 0 0 10px var(--accent-color);
+        }
+        .all-images-grid .incorrect-thumb {
+            border-color: var(--secondary-color) !important; box-shadow: 0 0 10px var(--secondary-color);
+        }
+        .all-images-grid .thumb-badge {
+            position: absolute; top: -6px; right: -6px; background: var(--card-bg);
+            border-radius: 50%; width: 22px; height: 22px; display: flex;
+            align-items: center; justify-content: center; font-weight: bold;
+            font-size: 0.8rem; color: white; box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+            display: none;
+        }
+        .all-images-grid .correct-thumb .thumb-badge { display: flex; background: var(--accent-color); }
+        .all-images-grid .incorrect-thumb .thumb-badge { display: flex; background: var(--secondary-color); }
+
+        /* ---------- Enhanced For You modal ---------- */
+        .for-you-modal .modal-content { font-family: 'Segoe UI', 'Roboto', sans-serif; line-height: 1.7; }
+        .for-you-modal .guide-section { margin-bottom: 20px; }
+        .for-you-modal .guide-item { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; }
+        .for-you-modal .guide-icon { font-size: 1.2rem; width: 24px; text-align: center; }
+        .for-you-modal .guide-note { font-size: 0.9rem; color: var(--text-color); margin: 10px 0 10px 34px; font-style: italic; opacity: 0.9; }
+        .for-you-modal .arabic-text { font-family: 'Traditional Arabic', 'Arial Arabic', serif; font-size: 1.3rem; direction: rtl; text-align: right; line-height: 2; margin: 15px 0; }
+        .for-you-modal .verse { font-family: 'Traditional Arabic', 'Arial Arabic', serif; font-size: 1.4rem; direction: rtl; text-align: center; margin: 20px 0; font-weight: bold; color: var(--primary-color); }
+        .for-you-modal a { color: var(--primary-color); font-weight: 600; }
+
+        /* ---------- Drag hint ---------- */
+        .drag-hint {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 1.4rem; font-weight: 500; color: var(--text-color); opacity: 0.7;
+            pointer-events: none; text-align: center; width: 100%; padding: 10px; z-index: 1;
+            transition: opacity 0.3s ease;
+        }
+        .drag-hint.hidden { opacity: 0; }
+
+        /* ===== MOBILE / TABLET ADJUSTMENT ===== */
+        @media (max-width: 768px) {
+            .image-container {
+                height: 300px; overflow: visible; position: relative;
+                display: flex; align-items: center; justify-content: center;
+            }
+            .image-container img { max-width: 100%; max-height: 100%; object-fit: contain; }
+            .playback-overlay {
+                position: absolute; bottom: -45px; left: 50%; transform: translateX(-50%);
+                display: flex; flex-direction: row; gap: 10px; white-space: nowrap; z-index: 10;
+            }
+            .playback-overlay .button { flex: none; }
+            .drag-hint { top: 45%; }
+            .revise-btn, .preview-btn { top: 5px; }
+            .preview-btn { top: 45px; }
+            .extraction-grid { gap: 10px; }
+            .extract-card { width: 110px; }
+            .extract-card img { width: 90px; height: 90px; }
+            .crop-btn { bottom: 25px; }
+            .bg-toggle-btn { top: 60px; left: 10px; padding: 6px 12px; font-size: 0.75rem; }
+            .dark-mode-toggle { top: 10px; left: 10px; width: 36px; height: 36px; }
+            .revise-panel { width: 260px; max-height: 300px; }
+            .image-viewer { margin-bottom: 20px; }
+        }
+        @media (max-width: 480px) {
+            .button, .action-button { font-size: 0.8rem; padding: 8px 12px; min-width: 90px; }
+            h1 { font-size: 1.4rem; }
+        }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; }
+        .disabled { opacity: 0.6; pointer-events: none; }
+    </style>
+</head>
+<body>
+    <div id="bgLayer" class="bg-layer"></div>
+    <div id="dropOverlay" class="drop-overlay">📂 Drop files here</div>
+
+    <div id="aria-live-region" aria-live="polite" class="sr-only"></div>
+    <button class="dark-mode-toggle" id="darkModeToggle" aria-label="Toggle dark mode">🌓</button>
+    <button id="bgToggleBtn" class="bg-toggle-btn">✨ See background</button>
+
+    <div class="app-ui">
+        <div class="visitor-counter" id="visitor-counter"><div><span class="online-dot"></span> Online: <span id="live-visitors">0</span></div><div>Total: <span id="total-visitors">0</span></div></div>
+        <h1>Spots Quizzer</h1>
+        <div class="quiz-container">
+            <div class="file-input-container">
+                <label for="file-input" class="file-input-label"><span>📁</span> Choose Images</label>
+                <input type="file" id="file-input" accept="image/*" multiple>
+            </div>
+            <div class="progress-container"><div class="progress-indicator" id="progress">0/0</div><div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div></div>
+            <div class="image-viewer">
+                <div class="image-container">
+                    <div id="imageSpinner" class="loading-spinner" style="display:none"></div>
+                    <img id="quiz-image" src="" alt="Quiz image" style="display:none;">
+                    <div class="drag-hint" id="drag-hint">📂 Drag & drop images here</div>
+                    <div class="playback-overlay" id="playback-overlay">
+                        <button class="button" id="start-btn" style="background-color: var(--accent-color);">▶️ Start</button>
+                        <button class="button" id="pause-btn" style="display:none; background-color: #f39c12;">⏸️ Pause</button>
+                        <button class="button" id="stop-btn" style="display:none; background-color: var(--secondary-color);">⏹️ Stop</button>
+                    </div>
+                </div>
+                <button class="revise-btn" id="revise-btn">Revise please</button>
+                <button id="preview-btn" class="preview-btn">🔍 Preview</button>
+                <div class="revise-panel" id="revise-panel">
+                    <h3>Need Revision</h3>
+                    <div class="revise-grid" id="revise-grid"></div>
+                </div>
+            </div>
+            <!-- Toggleable preview grid -->
+            <div id="all-images-grid" class="all-images-grid"></div>
+            <div class="controls"><button class="button disabled" id="prev-btn">◀ Previous</button><button class="button disabled" id="next-btn">▶ Next</button><button class="button disabled" id="restart-btn">🔄 Restart</button></div>
+            <div class="action-buttons" id="action-buttons-row">
+                <div id="action-buttons-normal" style="display: flex; gap: 10px; flex-wrap: wrap; width: 100%; justify-content: center;">
+                    <button class="action-button reset disabled" id="reset-photos">🗑️ Reset</button>
+                    <button class="action-button add" id="add-photos">➕ Add More</button>
+                    <button class="action-button extract" id="extract-btn">📄 Import PDF/PPTX</button>
+                    <button class="action-button history" id="history-btn">📜 History</button>
+                </div>
+                <div class="quiz-answer-buttons" id="quiz-answer-buttons" style="display: none; gap: 10px; flex-wrap: wrap; width: 100%; justify-content: center;">
+                    <button class="button secondary" id="quiz-yes-btn">👍 I Remember</button>
+                    <span id="quiz-yes-symbol" class="result-symbol correct" style="display:none;">✔️</span>
+                    <button class="button secondary" id="quiz-no-btn">👎 Don't Remember</button>
+                    <span id="quiz-no-symbol" class="result-symbol incorrect" style="display:none;">❌</span>
+                </div>
+            </div>
+            <div class="timer-container" id="timer-container">
+                <label for="timer-select">Timer:</label>
+                <select id="timer-select">
+                    <option value="5">5 sec</option>
+                    <option value="10" selected>10 sec</option>
+                    <option value="20">20 sec</option>
+                    <option value="30">30 sec</option>
+                    <option value="60">1 min</option>
+                    <option value="120">2 min</option>
+                    <option value="180">3 min</option>
+                    <option value="custom">Custom...</option>
+                </select>
+                <div class="custom-timer" id="custom-timer">
+                    <input type="number" id="custom-time-value" min="1" value="10" placeholder="Time">
+                    <select id="custom-time-unit">
+                        <option value="1">seconds</option>
+                        <option value="60" selected>minutes</option>
+                        <option value="3600">hours</option>
+                    </select>
+                </div>
+                <div class="timer" id="timer">Time Left: --</div>
+            </div>
+            <div class="results" id="results">Quiz Results: <span id="remembered-count">0</span> Remembered, <span id="not-remembered-count">0</span> Not Remembered (<span id="percentage">0%</span>)</div>
+        </div>
+        <div class="footer">
+            <div class="creator-note">Made by the help of AI and the students of 5th clinical</div>
+            <p>اللهم اجعله نافعا لوجهك الكريم، صدقة جارية على اموات المسلمين</p>
+            <div class="follow-text">✨ Follow for a fun and engaging medical content ✨</div>
+            <div class="social-links">
+                <a href="https://www.facebook.com/behe1ry" target="_blank" rel="noopener noreferrer">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1.2em" height="1.2em"><path fill="currentColor" d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                    Facebook
+                </a>
+                <a href="https://www.instagram.com/behe1ry/" target="_blank" rel="noopener noreferrer">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1.2em" height="1.2em"><path fill="currentColor" d="M12 0C8.74 0 8.333.015 7.053.072 5.775.132 4.905.333 4.14.63c-.789.306-1.459.717-2.126 1.384S.935 3.35.63 4.14C.333 4.905.131 5.775.072 7.053.012 8.333 0 8.74 0 12s.015 3.667.072 4.947c.06 1.277.261 2.148.558 2.913.306.788.717 1.459 1.384 2.126.667.666 1.336 1.079 2.126 1.384.766.296 1.636.499 2.913.558C8.333 23.988 8.74 24 12 24s3.667-.015 4.947-.072c1.277-.06 2.148-.262 2.913-.558.788-.306 1.459-.718 2.126-1.384.666-.667 1.079-1.335 1.384-2.126.296-.765.499-1.636.558-2.913.06-1.28.072-1.687.072-4.947s-.015-3.667-.072-4.947c-.06-1.277-.262-2.149-.558-2.913-.306-.789-.718-1.459-1.384-2.126C21.319 1.347 20.651.935 19.86.63c-.765-.297-1.636-.499-2.913-.558C15.667.012 15.26 0 12 0zm0 2.16c3.203 0 3.585.016 4.85.071 1.17.055 1.805.249 2.227.415.562.217.96.477 1.382.896.419.42.679.819.896 1.381.164.422.36 1.057.413 2.227.057 1.266.07 1.646.07 4.85s-.015 3.585-.074 4.85c-.061 1.17-.256 1.805-.421 2.227-.224.562-.479.96-.899 1.382-.419.419-.824.679-1.38.896-.42.164-1.065.36-2.235.413-1.274.057-1.649.07-4.859.07-3.211 0-3.586-.015-4.859-.074-1.171-.061-1.816-.256-2.236-.421-.569-.224-.96-.479-1.379-.899-.421-.419-.69-.824-.9-1.38-.165-.42-.359-1.065-.42-2.235-.045-1.26-.061-1.649-.061-4.844 0-3.196.016-3.586.061-4.861.061-1.17.255-1.814.42-2.234.21-.57.479-.96.9-1.381.419-.419.81-.689 1.379-.898.42-.166 1.051-.361 2.221-.421 1.275-.045 1.65-.06 4.859-.06l.045.03zm0 3.678c-3.405 0-6.162 2.76-6.162 6.162 0 3.405 2.76 6.162 6.162 6.162 3.405 0 6.162-2.76 6.162-6.162 0-3.405-2.76-6.162-6.162-6.162zM12 16c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4zm7.846-10.405c0 .795-.646 1.44-1.44 1.44-.795 0-1.44-.646-1.44-1.44 0-.794.646-1.439 1.44-1.439.793-.001 1.44.645 1.44 1.439z"/></svg>
+                    Instagram
+                </a>
+                <a href="https://www.tiktok.com/@yalapharmatv" target="_blank" rel="noopener noreferrer">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1.2em" height="1.2em"><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>
+                    TikTok
+                </a>
+            </div>
+            <div style="display: flex; justify-content: center; align-items: center; gap: 15px; flex-wrap: wrap; margin-top: 5px;">
+                <button class="for-you-btn" id="for-you-btn">💖 For You</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div class="modal" id="progressModal"><div class="modal-content" style="max-width: 400px;"><div class="progress-modal"><h3>Loading<span class="loading-dots"></span></h3><div class="arabic-text" style="font-size:1.2rem;">صلِّ على الحبيب قلبك يطيب</div><div class="progress-bar-extract"><div class="progress-fill-extract" id="extractProgressFill"></div></div><div id="extractStatus">Preparing...</div></div></div></div>
+    <div class="modal" id="extractionModal"><div class="modal-content"><span class="close-modal" id="closeExtractModal">&times;</span><h3 id="extractionModalTitle">Select Images to Import</h3><div class="select-all-container"><input type="checkbox" id="selectAllCheckbox"> <label for="selectAllCheckbox"><strong>Select All / Deselect All</strong></label></div><div id="extractionGrid" class="extraction-grid">Loading...</div><div style="display:flex; gap:10px; justify-content:center;"><button id="confirmExtractBtn" class="button">Add Selected Images</button><button id="cancelExtractBtn" class="button secondary">Cancel</button></div></div></div>
+    <div class="modal" id="cropModal"><div class="modal-content"><span class="close-modal" id="closeCropModal">&times;</span><h3>Crop Image</h3><div style="text-align:center;"><div class="crop-container" id="cropContainer"><canvas id="cropCanvas" class="crop-canvas"></canvas><div id="cropRect" class="crop-rect" style="display:none;"></div></div></div><div style="display:flex; gap:10px; justify-content:center; margin-top:15px;"><button id="applyCropBtn" class="button">Apply Crop</button><button id="cancelCropBtn" class="button secondary">Cancel</button></div></div></div>
+    <div class="modal" id="historyModal"><div class="modal-content"><span class="close-modal" id="closeHistoryModal">&times;</span><h3>Upload History (persistent)</h3><div class="select-all-container"><input type="checkbox" id="historySelectAll"> <label for="historySelectAll"><strong>Select All / Deselect All</strong></label></div><div id="historyList" class="history-list">Loading...</div><div style="display:flex; gap:10px; justify-content:center; margin-top:15px;"><button id="loadSelectedHistoryBtn" class="button">Load Selected Batches</button><button id="clearHistoryBtn" class="button secondary">Clear All History</button></div></div></div>
+    <div class="modal" id="actionChoiceModal"><div class="modal-content"><h3 id="actionChoiceTitle">How would you like to proceed?</h3><div class="choice-buttons"><button id="appendActionBtn" class="button" style="background-color:#2ecc71;">➕ Append to current images</button><button id="replaceActionBtn" class="button secondary">🔄 Replace current images</button></div><div style="text-align:center; margin-top:20px;"><button id="cancelActionBtn" class="button secondary">Cancel</button></div></div></div>
+    <!-- For You modal -->
+    <div class="modal for-you-modal" id="forYouModal">
+        <div class="modal-content">
+            <span class="close-modal" id="closeForYouModal">&times;</span>
+            <h2>How to Use Spots Quizzer</h2>
+            <div class="guide-section">
+                <div class="guide-item"><span class="guide-icon">📄</span><span>Upload a PDF or PowerPoint file – pick only the images you need and crop them before adding.</span></div>
+                <div class="guide-note">⚠️ PDF pages are saved as full‑page images. For individual elements (like a single histology slide), convert the PDF to PowerPoint first (free online tools available) and upload the PPTX file.</div>
+                <div class="guide-item"><span class="guide-icon">💾</span><span>All uploaded images are saved automatically. Refresh the page – your quiz continues!</span></div>
+                <div class="guide-item"><span class="guide-icon">📜</span><span>Click "History" to see every batch – select multiple, then choose to Append or Replace.</span></div>
+            </div>
+            <div class="arabic-text">تذكَّر أن كل صفحة تذاكرها اليوم، قد تكون حياةً تنقذها غدًا</div>
+            <div class="arabic-text">المجال الطبي رسالة أمانة، وكل تعبك دلوقتي بيتحوّل لابتسامة مريض</div>
+            <div class="arabic-text">ننصحك بتطبيق <a href="https://play.google.com/store/apps/details?id=com.karim.khatma&hl=ar" target="_blank">نختم للقرآن الكريم</a></div>
+            <div class="verse">﴿ وَمَنْ أَحْيَاهَا فَكَأَنَّمَا أَحْيَا النَّاسَ جَمِيعًا ﴾ [المائدة: 32]</div>
+        </div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        class ImageDB {
+            constructor() {
+                this.dbName = 'SpotsQuizzerDB';
+                this.storeName = 'images';
+                this.batchStore = 'batches';
+                this.db = null;
+            }
+            async init() {
+                return new Promise((resolve, reject) => {
+                    const request = indexedDB.open(this.dbName, 2);
+                    request.onerror = () => reject(request.error);
+                    request.onsuccess = () => { this.db = request.result; resolve(); };
+                    request.onupgradeneeded = (e) => {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains(this.storeName)) db.createObjectStore(this.storeName, { keyPath: 'id' });
+                        if (!db.objectStoreNames.contains(this.batchStore)) db.createObjectStore(this.batchStore, { keyPath: 'timestamp' });
+                    };
+                });
+            }
+            async saveImages(imagesArray, batchName) {
+                const tx = this.db.transaction([this.storeName, this.batchStore], 'readwrite');
+                const imgStore = tx.objectStore(this.storeName);
+                const batchStore = tx.objectStore(this.batchStore);
+                const imageIds = [];
+                for (let img of imagesArray) {
+                    const id = crypto.randomUUID();
+                    imageIds.push(id);
+                    imgStore.put({ id, file: img });
+                }
+                const batch = { timestamp: Date.now(), name: batchName, imageIds, count: imagesArray.length };
+                batchStore.put(batch);
+                return batch;
+            }
+            async loadBatch(timestamp) {
+                const tx = this.db.transaction([this.batchStore, this.storeName], 'readonly');
+                const batch = await new Promise((res) => { const req = tx.objectStore(this.batchStore).get(timestamp); req.onsuccess = () => res(req.result); });
+                if (!batch) return [];
+                const images = [];
+                for (let id of batch.imageIds) {
+                    const file = await new Promise((res) => { const req = tx.objectStore(this.storeName).get(id); req.onsuccess = () => res(req.result?.file); });
+                    if (file) images.push(file);
+                }
+                return images;
+            }
+            async getAllBatches() {
+                const tx = this.db.transaction(this.batchStore, 'readonly');
+                const batches = [];
+                return new Promise((res) => {
+                    const req = tx.objectStore(this.batchStore).openCursor(null, 'prev');
+                    req.onsuccess = (e) => { const cursor = e.target.result; if (cursor) { batches.push(cursor.value); cursor.continue(); } else res(batches); };
+                });
+            }
+            async clearAll() {
+                const tx = this.db.transaction([this.storeName, this.batchStore], 'readwrite');
+                tx.objectStore(this.storeName).clear();
+                tx.objectStore(this.batchStore).clear();
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            class SpotsQuizzer {
+                constructor() {
+                    this.elements = this.cacheElements();
+                    this.db = new ImageDB();
+                    this.state = {
+                        images: [], currentIndex: 0, timeLeft: 10, timerInterval: null,
+                        remembered: 0, notRemembered: 0, answered: false, quizStarted: false,
+                        isPaused: false, totalVisitors: localStorage.getItem('totalVisitors') || 0,
+                        liveVisitors: 0, darkMode: localStorage.getItem('darkMode') === 'true',
+                        sessionId: Math.random().toString(36).substring(2), touchStartX: 0, touchEndX: 0,
+                        failedImages: [], currentBatchTimestamp: null,
+                        customTimerValue: 10, customTimerUnit: 60,
+                        imageOutcomes: [],        // tracks 'correct'/'incorrect' for each image (aligned to current shuffled order)
+                        previewGridVisible: false  // toggled by Preview button
+                    };
+                    this.pendingOperation = null;
+                    this.pendingHistoryTimestamps = [];
+                    this.pendingExtractedItems = [];
+                    this.pendingImageFiles = [];
+                    this.currentCropItem = null;
+                    this.currentCrop = null;
+                    this.currentCanvas = null;
+                    this.reviseUrls = [];
+                    this.init();
+                }
+                cacheElements() {
+                    return {
+                        fileInput: document.getElementById("file-input"), quizImage: document.getElementById("quiz-image"),
+                        startBtn: document.getElementById("start-btn"), pauseBtn: document.getElementById("pause-btn"),
+                        stopBtn: document.getElementById("stop-btn"), dragHint: document.getElementById("drag-hint"),
+                        timerDisplay: document.getElementById("timer"), timerSelect: document.getElementById("timer-select"),
+                        resultsDisplay: document.getElementById("results"), rememberedCountDisplay: document.getElementById("remembered-count"),
+                        notRememberedCountDisplay: document.getElementById("not-remembered-count"), percentageDisplay: document.getElementById("percentage"),
+                        restartBtn: document.getElementById("restart-btn"), prevBtn: document.getElementById("prev-btn"),
+                        nextBtn: document.getElementById("next-btn"), progressDisplay: document.getElementById("progress"),
+                        progressFill: document.getElementById("progress-fill"), resetPhotosBtn: document.getElementById("reset-photos"),
+                        addPhotosBtn: document.getElementById("add-photos"), forYouBtn: document.getElementById("for-you-btn"),
+                        forYouModal: document.getElementById("forYouModal"), darkModeToggle: document.getElementById("darkModeToggle"),
+                        loadingSpinner: document.getElementById("imageSpinner"),
+                        ariaLive: document.getElementById("aria-live-region"),
+                        body: document.body, liveVisitors: document.getElementById("live-visitors"),
+                        totalVisitors: document.getElementById("total-visitors"), swipeArea: document.querySelector(".image-container"),
+                        reviseBtn: document.getElementById("revise-btn"), revisePanel: document.getElementById("revise-panel"),
+                        reviseGrid: document.getElementById("revise-grid"),
+                        extractBtn: document.getElementById("extract-btn"),
+                        extractionModal: document.getElementById("extractionModal"), extractionGrid: document.getElementById("extractionGrid"),
+                        confirmExtractBtn: document.getElementById("confirmExtractBtn"), cancelExtractBtn: document.getElementById("cancelExtractBtn"),
+                        closeExtractModal: document.getElementById("closeExtractModal"), historyBtn: document.getElementById("history-btn"),
+                        historyModal: document.getElementById("historyModal"), historyList: document.getElementById("historyList"),
+                        closeHistoryModal: document.getElementById("closeHistoryModal"), clearHistoryBtn: document.getElementById("clearHistoryBtn"),
+                        loadSelectedHistoryBtn: document.getElementById("loadSelectedHistoryBtn"), historySelectAll: document.getElementById("historySelectAll"),
+                        progressModal: document.getElementById("progressModal"), extractProgressFill: document.getElementById("extractProgressFill"),
+                        extractStatus: document.getElementById("extractStatus"), selectAllCheckbox: document.getElementById("selectAllCheckbox"),
+                        actionChoiceModal: document.getElementById("actionChoiceModal"), appendActionBtn: document.getElementById("appendActionBtn"),
+                        replaceActionBtn: document.getElementById("replaceActionBtn"), cancelActionBtn: document.getElementById("cancelActionBtn"),
+                        actionChoiceTitle: document.getElementById("actionChoiceTitle"),
+                        cropModal: document.getElementById("cropModal"), cropCanvas: document.getElementById("cropCanvas"),
+                        applyCropBtn: document.getElementById("applyCropBtn"), cancelCropBtn: document.getElementById("cancelCropBtn"),
+                        closeCropModal: document.getElementById("closeCropModal"), cropRectDiv: document.getElementById("cropRect"),
+                        bgToggleBtn: document.getElementById("bgToggleBtn"), bgLayer: document.getElementById("bgLayer"),
+                        dropOverlay: document.getElementById("dropOverlay"),
+                        allImagesGrid: document.getElementById("all-images-grid"),
+                        previewBtn: document.getElementById("preview-btn"),
+                        customTimerDiv: document.getElementById("custom-timer"),
+                        customTimeValue: document.getElementById("custom-time-value"),
+                        customTimeUnit: document.getElementById("custom-time-unit"),
+                        extractionModalTitle: document.getElementById("extractionModalTitle"),
+                        actionButtonsNormal: document.getElementById("action-buttons-normal"),
+                        quizAnswerButtonsDiv: document.getElementById("quiz-answer-buttons"),
+                        quizYesBtn: document.getElementById("quiz-yes-btn"),
+                        quizNoBtn: document.getElementById("quiz-no-btn"),
+                        quizYesSymbol: document.getElementById("quiz-yes-symbol"),
+                        quizNoSymbol: document.getElementById("quiz-no-symbol")
+                    };
+                }
+                async init() {
+                    await this.db.init();
+                    this.setupEventListeners();
+                    this.setupDragAndDrop();
+                    this.checkDarkMode();
+                    this.setupVisitorCounter();
+                    this.updateTimerDisplay();
+                    await this.restoreLastBatch();
+                    this.toggleButtons(false);
+                    this.updateUIForState();
+                    this.setupBackgroundToggle();
+                }
+                setupDragAndDrop() {
+                    const overlay = this.elements.dropOverlay;
+                    let dragCounter = 0;
+                    const handleDragEnter = (e) => { e.preventDefault(); dragCounter++; overlay.classList.add('active'); };
+                    const handleDragLeave = (e) => { e.preventDefault(); dragCounter--; if (dragCounter <= 0) { overlay.classList.remove('active'); dragCounter = 0; } };
+                    const handleDrop = (e) => { e.preventDefault(); dragCounter = 0; overlay.classList.remove('active'); const files = Array.from(e.dataTransfer.files); if (files.length > 0) this.processDroppedFiles(files); };
+                    document.addEventListener('dragenter', handleDragEnter);
+                    document.addEventListener('dragleave', handleDragLeave);
+                    document.addEventListener('dragover', (e) => e.preventDefault());
+                    document.addEventListener('drop', handleDrop);
+                }
+                async processDroppedFiles(files) {
+                    const docFiles = files.filter(f => f.name.endsWith('.pdf') || f.name.endsWith('.pptx'));
+                    const imgFiles = files.filter(f => /\.(png|jpg|jpeg|gif|bmp)$/i.test(f.name));
+                    if (docFiles.length > 0) {
+                        if (docFiles.length > 1) alert('Multiple documents detected – only the first one will be processed.');
+                        await this.extractFromDroppedFile(docFiles[0]);
+                    } else if (imgFiles.length > 0) {
+                        if (this.state.images.length > 0) {
+                            this.pendingOperation = 'imageDrop';
+                            this.pendingImageFiles = imgFiles;
+                            this.elements.actionChoiceTitle.innerText = "You already have images. How would you like to add the dropped images?";
+                            this.openModal(this.elements.actionChoiceModal);
+                        } else {
+                            await this.addImagesToDB(imgFiles, `Dropped ${imgFiles.length} images`);
+                            this.announce(`✅ Added ${imgFiles.length} images via drag & drop.`);
+                        }
+                    } else {
+                        alert('No supported files (images, PDF, PPTX) were dropped.');
+                    }
+                }
+                async extractFromDroppedFile(file) {
+                    this.openModal(this.elements.progressModal);
+                    this.updateExtractProgress(0, 0, "Initializing...");
+                    try {
+                        let extractedItems = [];
+                        if (file.name.endsWith('.pdf')) extractedItems = await this.extractFromPDF(file);
+                        else if (file.name.endsWith('.pptx')) extractedItems = await this.extractFromPPTX(file);
+                        else throw new Error("Unsupported format");
+                        this.closeModal(this.elements.progressModal);
+                        if (extractedItems.length === 0) { alert("No images found."); return; }
+                        this.showExtractionModal(extractedItems);
+                    } catch (err) {
+                        this.closeModal(this.elements.progressModal);
+                        alert("Extraction error: " + err.message);
+                    }
+                }
+                async executeImageDropAction(action) {
+                    if (this.pendingOperation !== 'imageDrop' || !this.pendingImageFiles.length) return;
+                    let finalImages = action === 'append' ? [...this.state.images, ...this.pendingImageFiles] : this.pendingImageFiles;
+                    const batchName = action === 'append' ? `Appended ${this.pendingImageFiles.length} dropped images` : `Replaced with ${this.pendingImageFiles.length} dropped images`;
+                    await this.addImagesToDB(finalImages, batchName);
+                    this.announce(`✅ Dropped images ${action === 'append' ? 'added' : 'loaded'}.`);
+                    alert(`Success! ${this.pendingImageFiles.length} images ${action === 'append' ? 'added to' : 'replaced in'} your quiz.`);
+                    this.pendingImageFiles = [];
+                    this.cancelPendingOperation();
+                }
+                setupBackgroundToggle() {
+                    const btn = this.elements.bgToggleBtn;
+                    const body = document.body;
+                    btn.addEventListener('click', () => {
+                        if (body.classList.contains('hide-ui')) {
+                            body.classList.remove('hide-ui');
+                            btn.innerHTML = '✨ See background';
+                        } else {
+                            body.classList.add('hide-ui');
+                            btn.innerHTML = '😿 Back to suffering';
+                        }
+                    });
+                }
+                async restoreLastBatch() {
+                    const batches = await this.db.getAllBatches();
+                    if (batches.length > 0) {
+                        const latest = batches[0];
+                        const images = await this.db.loadBatch(latest.timestamp);
+                        if (images.length) {
+                            this.state.images = images;
+                            this.state.currentBatchTimestamp = latest.timestamp;
+                            this.state.imageOutcomes = new Array(images.length).fill(null);
+                            this.updateProgress();
+                            if (this.state.images.length) {
+                                this.elements.quizImage.style.display = "block";
+                                this.elements.dragHint.classList.add('hidden');
+                                this.loadCurrentImage(false);
+                                this.announce(`Restored ${images.length} images.`);
+                            }
+                        }
+                    }
+                    this.updateUIForState();
+                }
+                updateUIForState() {
+                    if (this.state.images.length) {
+                        this.elements.startBtn.style.display = this.state.quizStarted ? 'none' : 'flex';
+                        this.elements.pauseBtn.style.display = this.state.quizStarted ? 'flex' : 'none';
+                        this.elements.stopBtn.style.display = this.state.quizStarted ? 'flex' : 'none';
+                        if (this.state.failedImages.length) this.elements.reviseBtn.style.display = 'block';
+                    } else {
+                        this.elements.startBtn.style.display = 'none';
+                        this.elements.pauseBtn.style.display = 'none';
+                        this.elements.stopBtn.style.display = 'none';
+                    }
+                    if (this.state.images.length > 0) {
+                        this.elements.resetPhotosBtn.classList.remove('disabled');
+                        this.elements.resetPhotosBtn.disabled = false;
+                    } else {
+                        this.elements.resetPhotosBtn.classList.add('disabled');
+                        this.elements.resetPhotosBtn.disabled = true;
+                    }
+                    if (this.state.quizStarted) {
+                        this.elements.actionButtonsNormal.style.display = 'none';
+                        this.elements.quizAnswerButtonsDiv.style.display = 'flex';
+                    } else {
+                        this.elements.actionButtonsNormal.style.display = 'flex';
+                        this.elements.quizAnswerButtonsDiv.style.display = 'none';
+                    }
+                    // Preview button visible only when images exist and quiz not running
+                    if (this.state.images.length > 0 && !this.state.quizStarted) {
+                        this.elements.previewBtn.style.display = 'block';
+                    } else {
+                        this.elements.previewBtn.style.display = 'none';
+                    }
+                    // Grid visibility logic
+                    if (this.state.images.length > 0) {
+                        if (this.state.quizStarted) {
+                            this.elements.allImagesGrid.style.display = 'none';
+                        } else {
+                            if (this.state.previewGridVisible) {
+                                this.elements.allImagesGrid.style.display = 'flex';
+                                this.renderAllImagesGrid();
+                            } else {
+                                this.elements.allImagesGrid.style.display = 'none';
+                            }
+                        }
+                    } else {
+                        this.elements.allImagesGrid.style.display = 'none';
+                    }
+                    // drag hint
+                    if (this.state.images.length && this.elements.quizImage.style.display !== 'none') {
+                        this.elements.dragHint.classList.add('hidden');
+                    } else {
+                        this.elements.dragHint.classList.remove('hidden');
+                    }
+                }
+                renderAllImagesGrid() {
+                    const grid = this.elements.allImagesGrid;
+                    grid.innerHTML = '';
+                    const urls = [];
+
+                    // Sort indices: answered (non‑null) first, preserving original order; then unanswered (null)
+                    const indices = this.state.images.map((_, i) => i);
+                    indices.sort((a, b) => {
+                        const outA = this.state.imageOutcomes[a];
+                        const outB = this.state.imageOutcomes[b];
+                        if (outA == null && outB == null) return a - b;
+                        if (outA == null) return 1;
+                        if (outB == null) return -1;
+                        return a - b;
+                    });
+
+                    indices.forEach((index) => {
+                        const file = this.state.images[index];
+                        const url = URL.createObjectURL(file);
+                        urls.push(url);
+                        const thumbContainer = document.createElement('div');
+                        thumbContainer.style.position = 'relative';
+                        thumbContainer.style.display = 'inline-block';
+                        const img = document.createElement('img');
+                        img.src = url;
+                        img.alt = `Image ${index+1}`;
+                        img.title = `Image ${index+1}`;
+
+                        const outcome = this.state.imageOutcomes[index];
+                        if (outcome === 'correct') {
+                            thumbContainer.classList.add('correct-thumb');
+                        } else if (outcome === 'incorrect') {
+                            thumbContainer.classList.add('incorrect-thumb');
+                        }
+
+                        const badge = document.createElement('span');
+                        badge.className = 'thumb-badge';
+                        if (outcome === 'correct') badge.textContent = '✔';
+                        else if (outcome === 'incorrect') badge.textContent = '✖';
+
+                        thumbContainer.appendChild(img);
+                        thumbContainer.appendChild(badge);
+
+                        thumbContainer.addEventListener('click', () => {
+                            if (!this.state.quizStarted) {
+                                this.state.currentIndex = index;
+                                this.loadCurrentImage(false);
+                            }
+                        });
+
+                        grid.appendChild(thumbContainer);
+                    });
+
+                    grid.dataset.thumbUrls = JSON.stringify(urls);
+                }
+                setupEventListeners() {
+                    this.elements.fileInput.addEventListener("change", (e) => this.handleFileUpload(e));
+                    this.elements.resetPhotosBtn.addEventListener("click", () => this.resetPhotos());
+                    this.elements.addPhotosBtn.addEventListener("click", () => this.addMorePhotos());
+                    this.elements.extractBtn.addEventListener("click", () => this.openExtractionFlow());
+                    this.elements.historyBtn.addEventListener("click", () => this.showHistory());
+                    this.elements.startBtn.addEventListener("click", () => this.startQuiz());
+                    this.elements.pauseBtn.addEventListener("click", () => this.togglePause());
+                    this.elements.stopBtn.addEventListener("click", () => this.stopQuiz());
+                    this.elements.prevBtn.addEventListener("click", () => this.prevImage());
+                    this.elements.nextBtn.addEventListener("click", () => this.nextImage());
+                    this.elements.restartBtn.addEventListener("click", () => this.restartQuiz());
+                    this.elements.quizYesBtn.addEventListener("click", () => this.trackAnswer(true));
+                    this.elements.quizNoBtn.addEventListener("click", () => this.trackAnswer(false));
+                    this.elements.timerSelect.addEventListener("change", () => this.updateTimerDuration());
+                    this.elements.darkModeToggle.addEventListener("click", () => this.toggleDarkMode());
+                    this.elements.forYouBtn.addEventListener("click", () => this.openModal(this.elements.forYouModal));
+                    this.elements.reviseBtn.addEventListener("click", () => this.toggleRevisePanel());
+                    this.elements.previewBtn.addEventListener("click", () => this.togglePreviewGrid());
+                    this.elements.customTimeValue.addEventListener('input', () => this.handleCustomTimerChange());
+                    this.elements.customTimeUnit.addEventListener('change', () => this.handleCustomTimerChange());
+                    this.elements.swipeArea?.addEventListener('touchstart', (e) => this.handleTouchStart(e));
+                    this.elements.swipeArea?.addEventListener('touchend', (e) => this.handleTouchEnd(e));
+                    document.addEventListener('keydown', (e) => this.handleKeyPress(e));
+                    window.addEventListener('beforeunload', () => { if(this.elements.quizImage.src) URL.revokeObjectURL(this.elements.quizImage.src); });
+                    this.elements.closeExtractModal?.addEventListener('click', () => this.closeModal(this.elements.extractionModal));
+                    this.elements.cancelExtractBtn?.addEventListener('click', () => this.closeModal(this.elements.extractionModal));
+                    this.elements.closeHistoryModal?.addEventListener('click', () => this.closeModal(this.elements.historyModal));
+                    this.elements.clearHistoryBtn?.addEventListener('click', async () => { if(confirm("Delete ALL saved images and history permanently?")) { await this.db.clearAll(); this.resetPhotos(); this.closeModal(this.elements.historyModal); this.announce("All history cleared."); } });
+                    this.elements.loadSelectedHistoryBtn?.addEventListener('click', () => this.handleLoadSelectedHistory());
+                    this.elements.appendActionBtn?.addEventListener('click', () => this.handleAppendOrReplace('append'));
+                    this.elements.replaceActionBtn?.addEventListener('click', () => this.handleAppendOrReplace('replace'));
+                    this.elements.cancelActionBtn?.addEventListener('click', () => this.cancelPendingOperation());
+                    this.elements.applyCropBtn?.addEventListener('click', () => this.applyCrop());
+                    this.elements.cancelCropBtn?.addEventListener('click', () => this.closeModal(this.elements.cropModal));
+                    this.elements.closeCropModal?.addEventListener('click', () => this.closeModal(this.elements.cropModal));
+                    document.getElementById("closeForYouModal")?.addEventListener('click', () => this.closeModal(this.elements.forYouModal));
+                    this.elements.forYouModal?.addEventListener('click', (e) => { if(e.target === this.elements.forYouModal) this.closeModal(this.elements.forYouModal); });
+                    const closeAction = this.elements.actionChoiceModal?.querySelector('.close-modal');
+                    if (closeAction) closeAction.addEventListener('click', () => this.cancelPendingOperation());
+                }
+                togglePreviewGrid() {
+                    this.state.previewGridVisible = !this.state.previewGridVisible;
+                    this.updateUIForState();
+                }
+                handleCustomTimerChange() {
+                    const value = parseInt(this.elements.customTimeValue.value);
+                    const unit = parseInt(this.elements.customTimeUnit.value);
+                    if (value > 0) {
+                        this.state.customTimerValue = value;
+                        this.state.customTimerUnit = unit;
+                        if (this.elements.timerSelect.value === 'custom') {
+                            this.state.timeLeft = value * unit;
+                            this.updateTimerDisplay();
+                        }
+                    }
+                }
+                cancelPendingOperation() {
+                    this.pendingOperation = null;
+                    this.pendingHistoryTimestamps = [];
+                    this.pendingExtractedItems = [];
+                    this.pendingImageFiles = [];
+                    this.closeModal(this.elements.actionChoiceModal);
+                }
+                handleAppendOrReplace(action) {
+                    if (this.pendingOperation === 'history') this.executeHistoryAction(action);
+                    else if (this.pendingOperation === 'extraction') this.finalizeExtractedImages(action);
+                    else if (this.pendingOperation === 'imageDrop') this.executeImageDropAction(action);
+                    else this.cancelPendingOperation();
+                }
+                async handleLoadSelectedHistory() {
+                    const checkboxes = document.querySelectorAll('.history-checkbox:checked');
+                    if (checkboxes.length === 0) { alert("Please select at least one batch from history."); return; }
+                    const selectedTimestamps = Array.from(checkboxes).map(cb => parseInt(cb.value));
+                    this.closeModal(this.elements.historyModal);
+                    this.showLoading(true);
+                    try {
+                        let allItems = [];
+                        for (let ts of selectedTimestamps) {
+                            const images = await this.db.loadBatch(ts);
+                            images.forEach((file, idx) => {
+                                const preview = URL.createObjectURL(file);
+                                allItems.push({ file, preview, label: `Image ${idx+1}` });
+                            });
+                        }
+                        this.showLoading(false);
+                        if (allItems.length === 0) { alert("No images found in selected batches."); return; }
+                        this.elements.extractionModalTitle.textContent = 'Select Images from History';
+                        this.showExtractionModal(allItems);
+                    } catch (err) {
+                        this.showLoading(false);
+                        console.error(err);
+                        alert("Error loading batches: " + err.message);
+                    }
+                }
+                async addImagesToDB(imagesArray, sourceName) {
+                    if (!imagesArray.length) return;
+                    const batch = await this.db.saveImages(imagesArray, sourceName);
+                    this.state.images = imagesArray;
+                    this.state.imageOutcomes = new Array(imagesArray.length).fill(null);
+                    this.state.currentBatchTimestamp = batch.timestamp;
+                    this.state.quizStarted = false; this.state.isPaused = false; this.state.currentIndex = 0;
+                    this.state.remembered = 0; this.state.notRemembered = 0; this.state.answered = false; this.state.failedImages = [];
+                    clearInterval(this.state.timerInterval);
+                    this.updateResultsDisplay(); this.elements.resultsDisplay.style.display = "none";
+                    this.elements.reviseBtn.style.display = "none"; this.elements.revisePanel.style.display = "none";
+                    this.clearReviseUrls();
+                    this.elements.startBtn.style.display = this.state.images.length ? "flex" : "none";
+                    this.elements.pauseBtn.style.display = "none";
+                    this.elements.stopBtn.style.display = "none";
+                    this.toggleButtons(false);
+                    if(this.state.images.length) {
+                        this.elements.dragHint.classList.add('hidden');
+                        this.loadCurrentImage(false); this.updateProgress();
+                    } else {
+                        this.elements.dragHint.classList.remove('hidden');
+                        this.elements.quizImage.style.display = "none";
+                    }
+                    this.state.previewGridVisible = false;
+                    this.updateUIForState();
+                }
+                async handleFileUpload(event) {
+                    const files = Array.from(event.target.files).slice(0, 200);
+                    if(!files.length) return;
+                    if (this.state.images.length > 0) {
+                        this.pendingOperation = 'imageDrop';
+                        this.pendingImageFiles = files;
+                        this.elements.actionChoiceTitle.innerText = "You already have images. How would you like to add the new ones?";
+                        this.openModal(this.elements.actionChoiceModal);
+                    } else {
+                        await this.addImagesToDB(files, `Direct upload (${files.length} images)`);
+                    }
+                    this.elements.fileInput.value = '';
+                }
+                async openExtractionFlow() {
+                    const input = document.createElement('input');
+                    input.type = 'file';
+                    input.accept = '.pdf,.pptx';
+                    input.onchange = async (e) => {
+                        const file = e.target.files[0];
+                        if(!file) return;
+                        this.openModal(this.elements.progressModal);
+                        this.updateExtractProgress(0, 0, "Initializing...");
+                        try {
+                            let extractedItems = [];
+                            if(file.name.endsWith('.pdf')) extractedItems = await this.extractFromPDF(file);
+                            else if(file.name.endsWith('.pptx')) extractedItems = await this.extractFromPPTX(file);
+                            else throw new Error("Unsupported format");
+                            this.closeModal(this.elements.progressModal);
+                            if(extractedItems.length === 0) { alert("No images found."); return; }
+                            this.elements.extractionModalTitle.textContent = 'Select Images to Import';
+                            this.showExtractionModal(extractedItems);
+                        } catch(err) { this.closeModal(this.elements.progressModal); alert("Extraction error: " + err.message); }
+                    };
+                    input.click();
+                }
+                async extractFromPDF(file) {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    const totalPages = pdf.numPages;
+                    const items = [];
+                    for(let i = 1; i <= totalPages; i++) {
+                        this.updateExtractProgress(i, totalPages, `Processing page ${i}`);
+                        const page = await pdf.getPage(i);
+                        const viewport = page.getViewport({ scale: 1.5 });
+                        const canvas = document.createElement('canvas');
+                        const context = canvas.getContext('2d');
+                        canvas.width = viewport.width;
+                        canvas.height = viewport.height;
+                        await page.render({ canvasContext: context, viewport: viewport }).promise;
+                        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+                        const fileObj = new File([blob], `page_${i}.png`, { type: 'image/png' });
+                        const preview = URL.createObjectURL(blob);
+                        items.push({ file: fileObj, preview, label: `Page ${i}` });
+                    }
+                    this.updateExtractProgress(totalPages, totalPages, "Done!");
+                    await new Promise(r => setTimeout(r, 300));
+                    return items;
+                }
+                async extractFromPPTX(file) {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const zip = await JSZip.loadAsync(arrayBuffer);
+                    const mediaFiles = Object.keys(zip.files).filter(name => name.startsWith('ppt/media/') && /\.(png|jpg|jpeg|gif|bmp)$/i.test(name));
+                    const items = [];
+                    for(let idx=0; idx<mediaFiles.length; idx++) {
+                        this.updateExtractProgress(idx+1, mediaFiles.length, `Extracting image ${idx+1}`);
+                        const blob = await zip.files[mediaFiles[idx]].async('blob');
+                        const ext = mediaFiles[idx].split('.').pop();
+                        const imgFile = new File([blob], `image_${idx+1}.${ext}`, { type: blob.type });
+                        const preview = URL.createObjectURL(blob);
+                        items.push({ file: imgFile, preview, label: `Image ${idx+1}` });
+                    }
+                    this.updateExtractProgress(mediaFiles.length, mediaFiles.length, "Done!");
+                    await new Promise(r => setTimeout(r, 300));
+                    return items;
+                }
+                showExtractionModal(items) {
+                    this.elements.extractionGrid.innerHTML = '';
+                    const selectedSet = new Set();
+                    const renderGrid = () => {
+                        this.elements.extractionGrid.innerHTML = '';
+                        items.forEach((item, idx) => {
+                            const card = document.createElement('div');
+                            card.className = 'extract-card' + (selectedSet.has(idx) ? ' selected' : '');
+                            card.innerHTML = `
+                                <img src="${item.preview}" alt="preview">
+                                <span>${item.label}</span>
+                                <button class="crop-btn" data-idx="${idx}">✂️ Crop</button>
+                            `;
+                            card.addEventListener('click', (e) => {
+                                if (e.target.classList.contains('crop-btn')) return;
+                                if(selectedSet.has(idx)) selectedSet.delete(idx);
+                                else selectedSet.add(idx);
+                                card.classList.toggle('selected', selectedSet.has(idx));
+                                this.updateSelectAllCheckbox(items.length, selectedSet.size);
+                            });
+                            const cropBtn = card.querySelector('.crop-btn');
+                            cropBtn.addEventListener('click', (e) => { e.stopPropagation(); this.openCropForItem(idx, items); });
+                            this.elements.extractionGrid.appendChild(card);
+                        });
+                    };
+                    renderGrid();
+                    this.elements.selectAllCheckbox.checked = false;
+                    this.elements.selectAllCheckbox.onchange = () => {
+                        if(this.elements.selectAllCheckbox.checked) for(let i=0; i<items.length; i++) selectedSet.add(i);
+                        else selectedSet.clear();
+                        renderGrid();
+                    };
+                    this.elements.confirmExtractBtn.onclick = async () => {
+                        const selectedFiles = Array.from(selectedSet).map(i => items[i].file);
+                        if(selectedFiles.length === 0) { alert("Select at least one image."); return; }
+                        if (this.state.images.length > 0) {
+                            this.pendingExtractedItems = selectedFiles;
+                            this.pendingOperation = 'extraction';
+                            this.elements.actionChoiceTitle.innerText = "You already have images. How would you like to add the extracted images?";
+                            this.openModal(this.elements.actionChoiceModal);
+                        } else {
+                            await this.addImagesToDB(selectedFiles, `Loaded from history/extraction`);
+                            this.closeModal(this.elements.extractionModal);
+                            items.forEach(item => URL.revokeObjectURL(item.preview));
+                            alert(`Success! ${selectedFiles.length} images added.`);
+                        }
+                    };
+                    this.openModal(this.elements.extractionModal);
+                }
+                async openCropForItem(idx, itemsArray) {
+                    this.currentCropItem = { idx, itemsArray };
+                    const item = itemsArray[idx];
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = this.elements.cropCanvas;
+                        canvas.width = img.width;
+                        canvas.height = img.height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0);
+                        this.currentCrop = {
+                            x: Math.round(img.width * 0.1),
+                            y: Math.round(img.height * 0.1),
+                            w: Math.round(img.width * 0.8),
+                            h: Math.round(img.height * 0.8)
+                        };
+                        this.currentCanvas = canvas;
+                        this.setupCropper(canvas);
+                    };
+                    img.src = item.preview;
+                    this.openModal(this.elements.cropModal);
+                }
+                setupCropper(canvas) {
+                    const rectDiv = this.elements.cropRectDiv;
+                    rectDiv.innerHTML = '';
+                    ['nw','n','ne','e','se','s','sw','w'].forEach(dir => {
+                        const handle = document.createElement('div');
+                        handle.className = 'resize-handle';
+                        handle.setAttribute('data-handle', dir);
+                        rectDiv.appendChild(handle);
+                    });
+                    const updateRectVisual = () => {
+                        const canvasRect = canvas.getBoundingClientRect();
+                        const scaleX = canvasRect.width / canvas.width;
+                        const scaleY = canvasRect.height / canvas.height;
+                        rectDiv.style.left = (this.currentCrop.x * scaleX) + 'px';
+                        rectDiv.style.top = (this.currentCrop.y * scaleY) + 'px';
+                        rectDiv.style.width = (this.currentCrop.w * scaleX) + 'px';
+                        rectDiv.style.height = (this.currentCrop.h * scaleY) + 'px';
+                        const handles = rectDiv.querySelectorAll('.resize-handle');
+                        if (handles.length === 8) {
+                            const hw = 7, hh = 7;
+                            handles[0].style.left = `-${hw}px`; handles[0].style.top = `-${hh}px`; handles[0].style.cursor = 'nw-resize';
+                            handles[1].style.left = `calc(50% - ${hw}px)`; handles[1].style.top = `-${hh}px`; handles[1].style.cursor = 'n-resize';
+                            handles[2].style.left = `calc(100% - ${hw}px)`; handles[2].style.top = `-${hh}px`; handles[2].style.cursor = 'ne-resize';
+                            handles[3].style.left = `calc(100% - ${hw}px)`; handles[3].style.top = `calc(50% - ${hh}px)`; handles[3].style.cursor = 'e-resize';
+                            handles[4].style.left = `calc(100% - ${hw}px)`; handles[4].style.top = `calc(100% - ${hh}px)`; handles[4].style.cursor = 'se-resize';
+                            handles[5].style.left = `calc(50% - ${hw}px)`; handles[5].style.top = `calc(100% - ${hh}px)`; handles[5].style.cursor = 's-resize';
+                            handles[6].style.left = `-${hw}px`; handles[6].style.top = `calc(100% - ${hh}px)`; handles[6].style.cursor = 'sw-resize';
+                            handles[7].style.left = `-${hw}px`; handles[7].style.top = `calc(50% - ${hh}px)`; handles[7].style.cursor = 'w-resize';
+                        }
+                    };
+                    const constrain = () => {
+                        const c = this.currentCrop;
+                        c.x = Math.min(Math.max(c.x, 0), canvas.width - c.w);
+                        c.y = Math.min(Math.max(c.y, 0), canvas.height - c.h);
+                        c.w = Math.min(Math.max(c.w, 20), canvas.width - c.x);
+                        c.h = Math.min(Math.max(c.h, 20), canvas.height - c.y);
+                    };
+                    let dragging = false, resizing = false, resizeDir = null;
+                    let startMouseX, startMouseY, startCrop;
+                    const getCanvasCoords = (e) => {
+                        const canvasRect = canvas.getBoundingClientRect();
+                        const scaleX = canvas.width / canvasRect.width;
+                        const scaleY = canvas.height / canvasRect.height;
+                        let clientX, clientY;
+                        if (e.touches) { clientX = e.touches[0].clientX; clientY = e.touches[0].clientY; }
+                        else { clientX = e.clientX; clientY = e.clientY; }
+                        return { x: (clientX - canvasRect.left) * scaleX, y: (clientY - canvasRect.top) * scaleY };
+                    };
+                    const onMouseMove = (e) => {
+                        e.preventDefault();
+                        const coords = getCanvasCoords(e);
+                        if (dragging) {
+                            const dx = coords.x - startMouseX, dy = coords.y - startMouseY;
+                            this.currentCrop.x = startCrop.x + dx;
+                            this.currentCrop.y = startCrop.y + dy;
+                            constrain();
+                            updateRectVisual();
+                        } else if (resizing && resizeDir) {
+                            const dx = coords.x - startMouseX, dy = coords.y - startMouseY;
+                            const newCrop = { ...startCrop };
+                            switch (resizeDir) {
+                                case 'nw': newCrop.x = startCrop.x + dx; newCrop.y = startCrop.y + dy; newCrop.w = startCrop.w - dx; newCrop.h = startCrop.h - dy; break;
+                                case 'n': newCrop.y = startCrop.y + dy; newCrop.h = startCrop.h - dy; break;
+                                case 'ne': newCrop.y = startCrop.y + dy; newCrop.w = startCrop.w + dx; newCrop.h = startCrop.h - dy; break;
+                                case 'e': newCrop.w = startCrop.w + dx; break;
+                                case 'se': newCrop.w = startCrop.w + dx; newCrop.h = startCrop.h + dy; break;
+                                case 's': newCrop.h = startCrop.h + dy; break;
+                                case 'sw': newCrop.x = startCrop.x + dx; newCrop.w = startCrop.w - dx; newCrop.h = startCrop.h + dy; break;
+                                case 'w': newCrop.x = startCrop.x + dx; newCrop.w = startCrop.w - dx; break;
+                            }
+                            if (newCrop.w >= 20 && newCrop.h >= 20) {
+                                this.currentCrop.x = newCrop.x; this.currentCrop.y = newCrop.y;
+                                this.currentCrop.w = newCrop.w; this.currentCrop.h = newCrop.h;
+                                constrain();
+                                updateRectVisual();
+                            }
+                        }
+                    };
+                    const onMouseUp = () => {
+                        document.removeEventListener('mousemove', onMouseMove);
+                        document.removeEventListener('mouseup', onMouseUp);
+                        document.removeEventListener('touchmove', onMouseMove);
+                        document.removeEventListener('touchend', onMouseUp);
+                        dragging = false; resizing = false; resizeDir = null;
+                    };
+                    const startDrag = (e) => {
+                        e.preventDefault();
+                        dragging = true;
+                        const coords = getCanvasCoords(e);
+                        startMouseX = coords.x; startMouseY = coords.y;
+                        startCrop = { ...this.currentCrop };
+                        document.addEventListener('mousemove', onMouseMove);
+                        document.addEventListener('mouseup', onMouseUp);
+                        document.addEventListener('touchmove', onMouseMove);
+                        document.addEventListener('touchend', onMouseUp);
+                    };
+                    const startResize = (e, dir) => {
+                        e.preventDefault(); e.stopPropagation();
+                        resizing = true; resizeDir = dir;
+                        const coords = getCanvasCoords(e);
+                        startMouseX = coords.x; startMouseY = coords.y;
+                        startCrop = { ...this.currentCrop };
+                        document.addEventListener('mousemove', onMouseMove);
+                        document.addEventListener('mouseup', onMouseUp);
+                        document.addEventListener('touchmove', onMouseMove);
+                        document.addEventListener('touchend', onMouseUp);
+                    };
+                    rectDiv.addEventListener('mousedown', startDrag);
+                    rectDiv.addEventListener('touchstart', startDrag, { passive: false });
+                    const handles = rectDiv.querySelectorAll('.resize-handle');
+                    handles.forEach(handle => {
+                        const dir = handle.getAttribute('data-handle');
+                        handle.addEventListener('mousedown', (e) => startResize(e, dir));
+                        handle.addEventListener('touchstart', (e) => startResize(e, dir), { passive: false });
+                    });
+                    rectDiv.style.display = 'block';
+                    updateRectVisual();
+                }
+                applyCrop() {
+                    if (!this.currentCrop || !this.currentCanvas || !this.currentCropItem) {
+                        this.closeModal(this.elements.cropModal);
+                        return;
+                    }
+                    const { idx, itemsArray } = this.currentCropItem;
+                    const crop = this.currentCrop;
+                    const canvas = this.currentCanvas;
+                    const croppedCanvas = document.createElement('canvas');
+                    croppedCanvas.width = crop.w;
+                    croppedCanvas.height = crop.h;
+                    const ctx = croppedCanvas.getContext('2d');
+                    ctx.drawImage(canvas, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+                    croppedCanvas.toBlob(blob => {
+                        const item = itemsArray[idx];
+                        const newFile = new File([blob], item.file.name, { type: 'image/png' });
+                        const newPreview = URL.createObjectURL(blob);
+                        URL.revokeObjectURL(item.preview);
+                        itemsArray[idx] = { file: newFile, preview: newPreview, label: item.label + ' (cropped)' };
+                        this.closeModal(this.elements.cropModal);
+                        this.currentCropItem = null;
+                        this.currentCrop = null;
+                        this.currentCanvas = null;
+                        this.showExtractionModal(itemsArray);
+                    }, 'image/png');
+                }
+                async finalizeExtractedImages(action) {
+                    if (!this.pendingExtractedItems.length) return;
+                    let finalImages = action === 'append' ? [...this.state.images, ...this.pendingExtractedItems] : this.pendingExtractedItems;
+                    const batchName = `Extracted (${action === 'append' ? 'appended' : 'replaced'})`;
+                    await this.addImagesToDB(finalImages, batchName);
+                    this.announce(`✅ Extraction complete: ${this.pendingExtractedItems.length} images ${action === 'append' ? 'added' : 'loaded'}.`);
+                    alert(`Success! ${this.pendingExtractedItems.length} images have been ${action === 'append' ? 'added to' : 'replaced in'} your quiz.`);
+                    this.pendingExtractedItems = [];
+                    this.cancelPendingOperation();
+                    this.closeModal(this.elements.extractionModal);
+                }
+                updateExtractProgress(current, total, status) {
+                    const percent = total > 0 ? (current / total) * 100 : 0;
+                    this.elements.extractProgressFill.style.width = `${percent}%`;
+                    this.elements.extractStatus.innerText = `${status} (${current}/${total}) ${Math.round(percent)}%`;
+                    if (total > 0 && current === total) this.elements.extractProgressFill.style.backgroundColor = "#2ecc71";
+                }
+                updateSelectAllCheckbox(total, selected) { if(this.elements.selectAllCheckbox) this.elements.selectAllCheckbox.checked = (total === selected && total>0); }
+                async showHistory() {
+                    const batches = await this.db.getAllBatches();
+                    if(batches.length === 0) { this.elements.historyList.innerHTML = '<div class="loading-text">No history yet.</div>'; this.openModal(this.elements.historyModal); return; }
+                    this.elements.historyList.innerHTML = '';
+                    for(let batch of batches) {
+                        const div = document.createElement('div'); div.className = 'history-item';
+                        const date = new Date(batch.timestamp).toLocaleString();
+                        div.innerHTML = `
+                            <input type="checkbox" class="history-checkbox" value="${batch.timestamp}">
+                            <div class="history-info"><strong>${batch.name}</strong> (${batch.count} images)<br><small>${date}</small></div>
+                        `;
+                        div.addEventListener('click', (e) => {
+                            const cb = div.querySelector('.history-checkbox');
+                            if (e.target !== cb) cb.checked = !cb.checked;
+                            const allCbs = document.querySelectorAll('.history-checkbox');
+                            this.elements.historySelectAll.checked = Array.from(allCbs).every(c => c.checked);
+                        });
+                        this.elements.historyList.appendChild(div);
+                    }
+                    const checkboxes = () => document.querySelectorAll('.history-checkbox');
+                    this.elements.historySelectAll.checked = false;
+                    this.elements.historySelectAll.onchange = () => {
+                        const isChecked = this.elements.historySelectAll.checked;
+                        checkboxes().forEach(cb => cb.checked = isChecked);
+                    };
+                    this.openModal(this.elements.historyModal);
+                }
+                resetQuizState() { this.state.quizStarted = false; this.state.isPaused = false; this.state.currentIndex = 0; this.state.remembered = 0; this.state.notRemembered = 0; this.state.answered = false; this.state.failedImages = []; clearInterval(this.state.timerInterval); this.updateResultsDisplay(); this.elements.resultsDisplay.style.display = "none"; this.elements.reviseBtn.style.display = "none"; this.elements.revisePanel.style.display = "none"; this.clearReviseUrls(); this.toggleButtons(false); this.updateUIForState(); }
+                startQuiz() {
+                    if(!this.state.images.length) return;
+                    this.state.quizStarted=true; this.state.isPaused=false;
+                    this.elements.startBtn.style.display='none';
+                    this.elements.pauseBtn.style.display='flex';
+                    this.elements.stopBtn.style.display='flex';
+                    this.state.imageOutcomes = new Array(this.state.images.length).fill(null);
+                    this.shuffleImages();
+                    this.loadCurrentImage();
+                    this.toggleButtons(true);
+                    this.state.previewGridVisible = false;
+                    this.updateUIForState();
+                    this.announce("Quiz started!");
+                    if(typeof gtag!=='undefined') gtag('event','quiz_start');
+                }
+                togglePause() { this.state.isPaused=!this.state.isPaused; if(this.state.isPaused){ clearInterval(this.state.timerInterval); this.elements.pauseBtn.innerHTML='<span>▶️</span> Resume'; this.announce("Paused"); } else { this.startTimer(); this.elements.pauseBtn.innerHTML='<span>⏸️</span> Pause'; this.announce("Resumed"); } }
+                stopQuiz() {
+                    if (!this.state.quizStarted) return;
+                    clearInterval(this.state.timerInterval);
+                    this.state.quizStarted = false;
+                    this.state.isPaused = false;
+                    this.state.previewGridVisible = true;
+                    this.showResults();
+                    this.announce("Quiz stopped by user.");
+                }
+                restartQuiz() { if(!this.state.quizStarted) return; this.state.quizStarted=false; this.state.isPaused=false; this.state.currentIndex=0; this.state.remembered=0; this.state.notRemembered=0; this.state.answered=false; this.state.failedImages=[]; clearInterval(this.state.timerInterval); this.elements.startBtn.style.display='flex'; this.elements.pauseBtn.style.display='none'; this.elements.stopBtn.style.display='none'; this.elements.resultsDisplay.style.display='none'; this.elements.reviseBtn.style.display='none'; this.clearReviseUrls(); this.state.imageOutcomes = new Array(this.state.images.length).fill(null); this.updateResultsDisplay(); this.toggleButtons(false); this.shuffleImages(); this.loadCurrentImage(false); this.state.previewGridVisible = false; this.updateUIForState(); this.announce("Quiz reset."); }
+                async resetPhotos() { if(confirm("Remove all photos from current quiz?")){ if(this.elements.quizImage.src) URL.revokeObjectURL(this.elements.quizImage.src); this.state.images=[]; this.state.failedImages=[]; this.state.imageOutcomes = []; this.elements.quizImage.style.display='none'; this.elements.quizImage.src=''; this.elements.dragHint.classList.remove('hidden'); this.elements.startBtn.style.display='none'; this.elements.pauseBtn.style.display='none'; this.elements.stopBtn.style.display='none'; this.elements.resultsDisplay.style.display='none'; this.elements.reviseBtn.style.display='none'; this.clearReviseUrls(); this.elements.progressDisplay.textContent='0/0'; this.elements.progressFill.style.width='0%'; this.resetQuizState(); this.state.previewGridVisible = false; this.updateUIForState(); this.announce("All photos removed."); } }
+                async addMorePhotos() { if(this.state.quizStarted && !confirm("Adding photos resets quiz. Continue?")) return; const input = document.createElement('input'); input.type='file'; input.accept='image/*'; input.multiple=true; input.onchange=async(e)=>{ const newImages=Array.from(e.target.files); if(newImages.length){ if(this.state.images.length){ this.pendingOperation='imageDrop'; this.pendingImageFiles=newImages; this.elements.actionChoiceTitle.innerText="You already have images. How would you like to add the new images?"; this.openModal(this.elements.actionChoiceModal); } else { await this.addImagesToDB(newImages, `Added ${newImages.length} more`); } } }; input.click(); }
+                loadCurrentImage(startTimer=true) {
+                    if(!this.state.images.length) return;
+                    if(this.elements.quizImage.src) URL.revokeObjectURL(this.elements.quizImage.src);
+                    this.elements.quizImage.src = URL.createObjectURL(this.state.images[this.state.currentIndex]);
+                    this.elements.quizImage.alt = `Image ${this.state.currentIndex+1}`;
+                    this.elements.quizImage.style.display='block';
+                    this.elements.dragHint.classList.add('hidden');
+                    this.resetSymbols();
+                    this.state.answered=false;
+                    this.updateProgress();
+                    if(startTimer && this.state.quizStarted && !this.state.isPaused) this.startTimer();
+                    this.announce(`Image ${this.state.currentIndex+1} of ${this.state.images.length}`);
+                }
+                shuffleImages() { for(let i=this.state.images.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [this.state.images[i],this.state.images[j]]=[this.state.images[j],this.state.images[i]]; } }
+                nextImage() { if(this.state.isPaused||!this.state.quizStarted) return; clearInterval(this.state.timerInterval); if(this.state.currentIndex < this.state.images.length-1) { this.state.currentIndex++; this.loadCurrentImage(); } else this.showResults(); }
+                prevImage() { if(this.state.isPaused||!this.state.quizStarted) return; clearInterval(this.state.timerInterval); this.state.currentIndex = Math.max(0, this.state.currentIndex-1); this.loadCurrentImage(); }
+                trackAnswer(remembered) { 
+                    if(this.state.answered||!this.state.quizStarted||this.state.isPaused) return; 
+                    this.state.answered=true; 
+                    clearInterval(this.state.timerInterval); 
+                    if(remembered) { 
+                        this.state.remembered++; 
+                        this.elements.quizYesSymbol.style.display='inline'; 
+                        this.elements.quizNoSymbol.style.display='none'; 
+                        this.announce("Remembered"); 
+                        this.state.imageOutcomes[this.state.currentIndex] = 'correct'; 
+                    } else { 
+                        this.state.notRemembered++; 
+                        this.elements.quizNoSymbol.style.display='inline'; 
+                        this.elements.quizYesSymbol.style.display='none'; 
+                        this.state.failedImages.push({file:this.state.images[this.state.currentIndex], index:this.state.currentIndex}); 
+                        this.updateReviseList(); 
+                        if(this.state.failedImages.length===1) this.elements.reviseBtn.style.display='block'; 
+                        this.state.imageOutcomes[this.state.currentIndex] = 'incorrect'; 
+                    } 
+                    this.updateResultsDisplay(); 
+                    setTimeout(()=>this.nextImage(), 500);   // <-- CHANGED from 1500 to 500 ms
+                }
+                clearReviseUrls() { this.reviseUrls.forEach(url => URL.revokeObjectURL(url)); this.reviseUrls = []; }
+                updateReviseList() {
+                    this.clearReviseUrls();
+                    const grid = this.elements.reviseGrid;
+                    grid.innerHTML = '';
+                    this.state.failedImages.forEach((item, idx) => {
+                        const url = URL.createObjectURL(item.file);
+                        this.reviseUrls.push(url);
+                        const img = document.createElement('img');
+                        img.src = url;
+                        img.alt = `Image ${item.index+1}`;
+                        img.title = `Image ${item.index+1}`;
+                        img.addEventListener('click', () => { this.state.currentIndex = item.index; this.loadCurrentImage(); this.elements.revisePanel.style.display = 'none'; });
+                        grid.appendChild(img);
+                    });
+                }
+                startTimer() {
+                    clearInterval(this.state.timerInterval);
+                    const selectVal = this.elements.timerSelect.value;
+                    this.state.timeLeft = (selectVal === 'custom') ? this.state.customTimerValue * this.state.customTimerUnit : parseInt(selectVal);
+                    this.updateTimerDisplay();
+                    this.state.timerInterval = setInterval(()=>{
+                        if(!this.state.isPaused){
+                            this.state.timeLeft--;
+                            this.updateTimerDisplay();
+                            if(this.state.timeLeft<=0 && !this.state.answered) this.trackAnswer(false);
+                        }
+                    },1000);
+                }
+                updateTimerDuration() {
+                    const val = this.elements.timerSelect.value;
+                    if (val === 'custom') {
+                        this.elements.customTimerDiv.style.display = 'flex';
+                        this.state.timeLeft = this.state.customTimerValue * this.state.customTimerUnit;
+                    } else {
+                        this.elements.customTimerDiv.style.display = 'none';
+                        this.state.timeLeft = parseInt(val);
+                    }
+                    this.updateTimerDisplay();
+                    if (this.state.quizStarted && !this.state.isPaused) this.startTimer();
+                }
+                updateTimerDisplay() { if(this.state.quizStarted && !this.state.isPaused) { this.elements.timerDisplay.textContent = `Time Left: ${this.formatTime(this.state.timeLeft)}`; if(this.state.timeLeft<=5) this.elements.timerDisplay.classList.add('warning'); else this.elements.timerDisplay.classList.remove('warning'); } else if(this.state.isPaused) { this.elements.timerDisplay.textContent="Paused"; this.elements.timerDisplay.classList.remove('warning'); } else { this.elements.timerDisplay.textContent="Time Left: --"; } }
+                formatTime(s){ if(s>=3600){ let h=Math.floor(s/3600); let m=Math.floor((s%3600)/60); let r=s%60; return `${h}h ${m}m ${r}s`; } if(s>=60){ let m=Math.floor(s/60); let r=s%60; return `${m}m ${r<10?'0':''}${r}s`; } return `${s}s`; }
+                updateProgress() { let progress = this.state.images.length ? Math.round(((this.state.currentIndex+1)/this.state.images.length)*100) : 0; this.elements.progressDisplay.textContent = `${this.state.currentIndex+1}/${this.state.images.length}`; this.elements.progressFill.style.width = `${progress}%`; }
+                updateResultsDisplay() { this.elements.rememberedCountDisplay.textContent = this.state.remembered; this.elements.notRememberedCountDisplay.textContent = this.state.notRemembered; let total=this.state.remembered+this.state.notRemembered; let pct=total>0?Math.round((this.state.remembered/total)*100):0; this.elements.percentageDisplay.textContent=`${pct}%`; }
+                showResults() {
+                    this.elements.resultsDisplay.style.display='block';
+                    this.updateResultsDisplay();
+                    this.elements.pauseBtn.style.display='none';
+                    this.elements.stopBtn.style.display='none';
+                    this.elements.startBtn.style.display='flex';
+                    this.state.quizStarted = false;
+                    this.toggleButtons(false);
+                    this.state.previewGridVisible = true;  // force grid visible with results
+                    this.updateUIForState();
+                    if(this.state.images.length){
+                        let pct=Math.round((this.state.remembered/this.state.images.length)*100);
+                        alert(`Quiz done! ${this.state.remembered}/${this.state.images.length} (${pct}%)`);
+                        this.announce(`Completed ${pct}%`);
+                        if(typeof gtag!=='undefined') gtag('event','quiz_complete',{value:pct});
+                    }
+                }
+                resetSymbols() { this.elements.quizYesSymbol.style.display='none'; this.elements.quizNoSymbol.style.display='none'; }
+                toggleRevisePanel() { if (this.elements.revisePanel.style.display === 'block') { this.elements.revisePanel.style.display = 'none'; } else { this.updateReviseList(); this.elements.revisePanel.style.display = 'block'; } }
+                setupVisitorCounter() { if(!sessionStorage.getItem('sessionStarted')){ this.state.totalVisitors = parseInt(this.state.totalVisitors)+1; localStorage.setItem('totalVisitors',this.state.totalVisitors); sessionStorage.setItem('sessionStarted','true'); } this.updateLiveVisitors(true); this.elements.totalVisitors.textContent=this.state.totalVisitors; setInterval(()=>{ this.elements.liveVisitors.textContent = localStorage.getItem('liveVisitors')||1; },5000); }
+                updateLiveVisitors(inc) { let live = parseInt(localStorage.getItem('liveVisitors')||0); if(inc){ live++; localStorage.setItem('liveVisitors',live); sessionStorage.setItem('liveCounted','true'); } else if(sessionStorage.getItem('liveCounted')){ live=Math.max(0,live-1); localStorage.setItem('liveVisitors',live); sessionStorage.removeItem('liveCounted'); } this.elements.liveVisitors.textContent=live; }
+                checkDarkMode() { if(this.state.darkMode){ this.elements.body.classList.add('dark-mode'); this.elements.darkModeToggle.textContent='🌞'; } else { this.elements.body.classList.remove('dark-mode'); this.elements.darkModeToggle.textContent='🌒'; } }
+                toggleDarkMode() { this.state.darkMode=!this.state.darkMode; localStorage.setItem('darkMode',this.state.darkMode); this.checkDarkMode(); this.announce(`Dark mode ${this.state.darkMode?'on':'off'}`); }
+                openModal(modal) { if(modal) { modal.style.display='flex'; document.body.style.overflow='hidden'; } }
+                closeModal(modal) { if(modal) { modal.style.display='none'; document.body.style.overflow=''; } }
+                showLoading(show) { if(this.elements.loadingSpinner) this.elements.loadingSpinner.style.display = show ? 'block' : 'none'; }
+                announce(msg) { this.elements.ariaLive.textContent = msg; }
+                handleTouchStart(e) { this.state.touchStartX = e.changedTouches[0].screenX; }
+                handleTouchEnd(e) { if(!this.state.quizStarted||this.state.isPaused) return; let diff = this.state.touchStartX - e.changedTouches[0].screenX; if(Math.abs(diff)>50) diff>0 ? this.nextImage() : this.prevImage(); }
+                handleKeyPress(e) { if(!this.state.images.length) return; if(e.key==='ArrowRight') { if(this.state.quizStarted&&!this.state.isPaused) this.nextImage(); } else if(e.key==='ArrowLeft') { if(this.state.quizStarted&&!this.state.isPaused) this.prevImage(); } else if(e.key===' ' && e.target===document.body) { e.preventDefault(); if(this.state.quizStarted&&!this.state.isPaused) this.nextImage(); } else if(e.key==='1') this.trackAnswer(true); else if(e.key==='2') this.trackAnswer(false); else if(e.key.toLowerCase()==='p' && this.elements.pauseBtn.style.display!=='none') this.togglePause(); else if(e.key.toLowerCase()==='s' && this.elements.startBtn.style.display!=='none') this.startQuiz(); else if(e.key.toLowerCase()==='r') this.restartQuiz(); else if(e.key==='Escape') { this.closeModal(this.elements.forYouModal); this.closeModal(this.elements.extractionModal); this.closeModal(this.elements.historyModal); this.closeModal(this.elements.progressModal); this.closeModal(this.elements.actionChoiceModal); this.closeModal(this.elements.cropModal); this.cancelPendingOperation(); } }
+                toggleButtons(enable) { 
+                    [this.elements.prevBtn,this.elements.nextBtn,this.elements.restartBtn,this.elements.quizYesBtn,this.elements.quizNoBtn].forEach(btn=>{ 
+                        if(enable) btn.classList.remove('disabled'); 
+                        else btn.classList.add('disabled'); 
+                    }); 
+                }
+            }
+            new SpotsQuizzer();
+        });
+    </script>
+</body>
+</html>
